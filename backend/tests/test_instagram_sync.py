@@ -169,3 +169,36 @@ def test_sync_route_reports_counts_on_success(client, db_session, admin_headers,
 
     assert response.status_code == 200
     assert response.json()["synced"] == 1
+
+
+@pytest.mark.integration
+def test_pagination_keeps_token_and_cursor_from_next_url(db_session, graph_api):
+    """Meta's paging.next carries the token and cursor; following it must not drop them."""
+    calls, set_handler = graph_api
+    next_url = (
+        f"https://graph.facebook.com/v27.0/{USER_ID}/media"
+        f"?fields=id&limit=50&access_token={FB_TOKEN}&after=CURSOR2"
+    )
+
+    def handler(request):
+        params = request.url.params
+        if params.get("access_token") != FB_TOKEN:
+            # What Meta returns when the token is missing.
+            return httpx.Response(403, json={"error": {"message": "(#200) Provide valid app ID"}})
+        if params.get("after") == "CURSOR2":
+            return httpx.Response(200, json={"data": [
+                {"id": "ig-2", "media_type": "IMAGE", "media_url": "https://cdn/2.jpg"},
+            ]})
+        return httpx.Response(200, json={
+            "data": [{"id": "ig-1", "media_type": "IMAGE", "media_url": "https://cdn/1.jpg"}],
+            "paging": {"next": next_url},
+        })
+
+    set_handler(handler)
+    _configure(db_session, FB_TOKEN)
+
+    result = sync_instagram_posts(db_session)
+
+    assert result == {"synced": 2, "deleted": 0}
+    assert len(calls) == 2
+    assert calls[1].params.get("after") == "CURSOR2"

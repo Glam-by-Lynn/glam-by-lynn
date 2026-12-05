@@ -108,7 +108,7 @@ def fetch_instagram_media(access_token: str, user_id: str) -> List[Dict[str, Any
     Paginates through results up to 100 posts max.
     """
     url = f"{graph_api_base_for(access_token)}/{user_id}/media"
-    params = {
+    params: Optional[Dict[str, Any]] = {
         "fields": MEDIA_FIELDS,
         "limit": 50,
         "access_token": access_token,
@@ -124,11 +124,14 @@ def fetch_instagram_media(access_token: str, user_id: str) -> List[Dict[str, Any
 
             all_media.extend(data.get("data", []))
 
-            # Follow pagination
+            # Follow pagination. The next URL already carries the token, fields
+            # and cursor, so send no params with it: httpx replaces a URL's
+            # query string with params when they are passed, even params={},
+            # which would drop the access token.
             next_url = data.get("paging", {}).get("next")
             if next_url:
                 url = next_url
-                params = {}  # next URL already contains params
+                params = None
             else:
                 break
 
