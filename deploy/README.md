@@ -181,7 +181,11 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/.env \
     run --rm api python -m app.db.configure_storage
 ```
 
-Run that once; the database is the source of truth afterwards. Prefer
+Run that once; the database is the source of truth afterwards. The container
+exits when the command finishes. (Before the entrypoint ran one-off commands,
+`run` ignored the command and started a server instead. If you ran
+`configure_storage` back then, it never ran: check the storage settings in the
+admin UI.) Prefer
 `cloudinary` or `s3` — `local` writes to a Docker volume that survives a
 redeploy but not instance replacement, and isn't shared between containers.
 
