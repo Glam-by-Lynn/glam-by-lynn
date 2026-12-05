@@ -3,7 +3,7 @@
  */
 import axios from "axios";
 import { API_BASE_URL, API_ENDPOINTS } from "@/config/api";
-import { GalleryPost, PaginatedResponse } from "@/types";
+import { GalleryListResponse } from "@/types";
 
 export interface GalleryFilters {
   page?: number;
@@ -15,9 +15,7 @@ export interface GalleryFilters {
 /**
  * Fetch gallery posts with pagination and filters
  */
-export async function fetchGalleryPosts(
-  filters?: GalleryFilters
-): Promise<PaginatedResponse<GalleryPost>> {
+export async function fetchGalleryPosts(filters?: GalleryFilters): Promise<GalleryListResponse> {
   const params: Record<string, string | number> = {};
 
   if (filters?.page) params.page = filters.page;
@@ -25,7 +23,7 @@ export async function fetchGalleryPosts(
   if (filters?.mediaType) params.media_type = filters.mediaType;
   if (filters?.sourceType) params.source_type = filters.sourceType;
 
-  const response = await axios.get<PaginatedResponse<GalleryPost>>(
+  const response = await axios.get<GalleryListResponse>(
     `${API_BASE_URL}${API_ENDPOINTS.GALLERY.LIST}`,
     { params }
   );

@@ -16,7 +16,7 @@
  */
 
 import { API_BASE_URL, API_ENDPOINTS } from "@/config/api";
-import type { Category, GalleryPost, Product, ServicePackage } from "@/types";
+import type { Category, GalleryListResponse, GalleryPost, Product, ServicePackage } from "@/types";
 import type {
   Category as HomepageCategory,
   Product as HomepageProduct,
@@ -241,12 +241,14 @@ export interface ServerGalleryPage {
 export async function getGalleryPostsForServer(pageSize = 12): Promise<ServerGalleryPage> {
   const params = new URLSearchParams({ page: "1", page_size: String(pageSize) });
 
-  const data = await fetchJson<Paginated<GalleryPost>>(
+  // The gallery schema serialises camelCase (totalPages), unlike the snake_case
+  // product listings above.
+  const data = await fetchJson<GalleryListResponse>(
     `${API_ENDPOINTS.GALLERY.LIST}?${params}`,
     "gallery"
   );
 
   if (!data) return { posts: [], totalPages: 1 };
 
-  return { posts: data.items ?? [], totalPages: data.total_pages ?? 1 };
+  return { posts: data.items ?? [], totalPages: data.totalPages ?? 1 };
 }
