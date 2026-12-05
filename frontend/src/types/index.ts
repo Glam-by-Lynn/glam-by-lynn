@@ -297,6 +297,18 @@ export interface ApiResponse<T> {
   status: number;
 }
 
+/**
+ * /api/gallery response. Unlike PaginatedResponse, the gallery schema
+ * serialises with camelCase aliases (pageSize, totalPages).
+ */
+export interface GalleryListResponse {
+  items: GalleryPost[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
 export interface PaginatedResponse<T> {
   items: T[];
   total: number;

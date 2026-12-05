@@ -4,6 +4,11 @@
  * The first, unfiltered page of posts is fetched by the server component in
  * `page.tsx` and passed in, so the images are in the initial HTML. Filtering
  * and paging still fetch on the client (readiness finding H11).
+ *
+ * That server render is cached (ISR, 5 minutes, served stale until a visit
+ * regenerates it), so after a quiet spell it can predate the latest Instagram
+ * sync or hold Instagram image URLs that have since expired. On mount, page 1
+ * is refetched in the background and swapped in without a loading state.
  */
 
 "use client";
@@ -14,7 +19,7 @@ import { Footer } from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { GalleryGridSkeleton } from "@/components/LoadingStates";
-import { fetchGalleryPosts } from "@/lib/gallery";
+import { fetchGalleryPosts, GalleryFilters } from "@/lib/gallery";
 import { GalleryPost } from "@/types";
 import { handleApiError } from "@/lib/api-error-handler";
 import { Image as ImageIcon, Video, X, ChevronLeft, ChevronRight, Instagram, Music, Sparkles } from "lucide-react";
@@ -41,24 +46,28 @@ export default function GalleryBrowser({
 
   const pageSize = 12;
 
-  // The server already fetched page 1 unfiltered, so don't immediately refetch
-  // it; load only once the user pages or filters.
-  const skipInitialLoad = useRef(true);
+  // The first run shows the server-rendered posts and refreshes them quietly
+  // (see the header comment); later runs are user paging/filtering.
+  const isInitialLoad = useRef(true);
+  // Only the latest request may update the grid: a slow background refresh
+  // must not overwrite results for a filter chosen after it started.
+  const latestRequest = useRef(0);
 
   useEffect(() => {
-    if (skipInitialLoad.current) {
-      skipInitialLoad.current = false;
-      return;
-    }
-    loadPosts();
+    const silent = isInitialLoad.current;
+    isInitialLoad.current = false;
+    loadPosts({ silent });
   }, [page, mediaFilter, sourceFilter]);
 
-  const loadPosts = async () => {
+  const loadPosts = async ({ silent = false }: { silent?: boolean } = {}) => {
+    const requestId = ++latestRequest.current;
     try {
-      setLoading(true);
-      setError(null);
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
 
-      const filters: any = {
+      const filters: GalleryFilters = {
         page,
         pageSize,
       };
@@ -72,13 +81,16 @@ export default function GalleryBrowser({
       }
 
       const response = await fetchGalleryPosts(filters);
+      if (requestId !== latestRequest.current) return;
       setPosts(response.items);
-      setTotalPages(response.total_pages);
+      setTotalPages(response.totalPages);
     } catch (err) {
+      if (requestId !== latestRequest.current) return;
       console.error("Failed to load gallery:", err);
-      setError(handleApiError(err));
+      // A failed background refresh keeps the server-rendered posts on screen.
+      if (!silent) setError(handleApiError(err));
     } finally {
-      setLoading(false);
+      if (!silent && requestId === latestRequest.current) setLoading(false);
     }
   };
 
@@ -238,7 +250,7 @@ export default function GalleryBrowser({
             ) : error ? (
               <div className="text-center py-12">
                 <p className="text-destructive">{error}</p>
-                <Button onClick={loadPosts} className="mt-4">
+                <Button onClick={() => loadPosts()} className="mt-4">
                   Try Again
                 </Button>
               </div>
@@ -270,7 +282,13 @@ export default function GalleryBrowser({
                           src={post.thumbnailUrl || post.mediaUrl}
                           alt={post.caption || "Gallery image"}
                           fill
+                          sizes="(min-width: 1024px) 25vw, (min-width: 768px) 33vw, (min-width: 640px) 50vw, 100vw"
                           className="object-cover"
+                          // Instagram CDN URLs are signed, expire within days and
+                          // change on every sync, so they bypass the optimizer
+                          // (whose host allowlist rejected them with a 400) and
+                          // load straight from Instagram, which allows embedding.
+                          unoptimized={post.sourceType === "instagram"}
                         />
                       ) : (
                         <div className="relative h-full w-full">
