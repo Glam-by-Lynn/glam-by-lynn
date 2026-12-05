@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Container entrypoint: apply migrations, then serve.
+# Container entrypoint: apply migrations, then serve, or run the one-off
+# command given as arguments (`docker compose run --rm api <command>`).
 #
 # On Render this was a `preDeployCommand`, which ran once per release before the
 # new instance took traffic. Compose has no equivalent, so migrations run here —
@@ -30,6 +31,15 @@ fi
 # Several containers starting at once is handled: app.db.migrate takes an
 # advisory lock, so they queue instead of racing. RUN_MIGRATIONS=false remains
 # available if you'd rather migrate as an explicit separate step.
+
+# One-off commands (`docker compose run --rm api python -m app.db.configure_storage`)
+# arrive as arguments. Run them instead of the server: without this the
+# arguments were ignored, the command never ran, and the "one-off" container
+# served a stale copy of the API until someone noticed (two did, for 7 weeks).
+if [ "$#" -gt 0 ]; then
+  echo "[entrypoint] running one-off command: $1"
+  exec "$@"
+fi
 
 echo "[entrypoint] starting API on port ${PORT} with ${WEB_CONCURRENCY} worker(s)"
 # --forwarded-allow-ips='*' trusts X-Forwarded-* from any peer, which is only
