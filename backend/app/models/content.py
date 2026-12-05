@@ -74,8 +74,10 @@ class GalleryPost(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     media_type = Column(String(20), nullable=False, index=True)
-    media_url = Column(String(500), nullable=False)
-    thumbnail_url = Column(String(500))
+    # Text, not String(500): Instagram CDN URLs carry long signed query
+    # strings and regularly exceed 1,000 characters.
+    media_url = Column(Text, nullable=False)
+    thumbnail_url = Column(Text)
     caption = Column(Text)
     tags = Column(ARRAY(Text))
     source_type = Column(String(20), index=True)

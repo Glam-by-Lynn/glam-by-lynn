@@ -1,10 +1,12 @@
 """Instagram Graph API integration service for syncing posts to the gallery."""
 import logging
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 import httpx
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
@@ -14,13 +16,52 @@ from app.services import site_settings_service
 
 logger = logging.getLogger(__name__)
 
+# Two Meta APIs serve Instagram media, and neither accepts the other's tokens:
+# - Instagram API with Instagram Login: graph.instagram.com, tokens "IG..."
+# - Instagram API with Facebook Login: graph.facebook.com, tokens "EAA..."
+#   (what the Facebook Graph API Explorer issues)
 GRAPH_API_BASE = "https://graph.instagram.com"
+FACEBOOK_GRAPH_API_BASE = "https://graph.facebook.com/v21.0"
 MEDIA_FIELDS = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp"
 SYNC_TTL_SECONDS = 3600  # 1 hour
 TOKEN_REFRESH_DAYS_BEFORE_EXPIRY = 7
 
 _sync_lock = threading.Lock()
 _sync_in_progress = False
+# Monotonic time of the last background attempt. instagram_last_sync is only
+# written on success, so without this a failing sync would be retried on
+# every gallery request.
+_last_background_attempt: Optional[float] = None
+
+
+class InstagramSyncError(Exception):
+    """A sync could not run or failed; the message is safe to show admins."""
+
+    def __init__(self, message: str, status_code: int = 502):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+def is_facebook_login_token(access_token: str) -> bool:
+    """Facebook Login tokens (user or Page) start with "EAA"."""
+    return access_token.startswith("EAA")
+
+
+def graph_api_base_for(access_token: str) -> str:
+    """Pick the Graph API host that accepts this token."""
+    if is_facebook_login_token(access_token):
+        return FACEBOOK_GRAPH_API_BASE
+    return GRAPH_API_BASE
+
+
+def _api_error_message(response: httpx.Response) -> str:
+    """Extract Meta's error message from a failed Graph API response."""
+    try:
+        message = response.json().get("error", {}).get("message")
+    except ValueError:
+        message = None
+    return message or f"HTTP {response.status_code}"
 
 
 def get_instagram_config(db: Session) -> Optional[Dict[str, Any]]:
@@ -66,7 +107,7 @@ def fetch_instagram_media(access_token: str, user_id: str) -> List[Dict[str, Any
 
     Paginates through results up to 100 posts max.
     """
-    url = f"{GRAPH_API_BASE}/{user_id}/media"
+    url = f"{graph_api_base_for(access_token)}/{user_id}/media"
     params = {
         "fields": MEDIA_FIELDS,
         "limit": 50,
@@ -106,10 +147,16 @@ def sync_instagram_posts(db: Session) -> Dict[str, Any]:
     """Fetch Instagram media and upsert into gallery_posts.
 
     Returns dict with synced and deleted counts.
+    Raises InstagramSyncError if the integration is not configured, the
+    Instagram API call fails, or the posts cannot be saved.
     """
     config = get_instagram_config(db)
     if not config:
-        return {"synced": 0, "deleted": 0}
+        raise InstagramSyncError(
+            "Instagram sync is not enabled, or the user ID / access token is "
+            "missing or could not be decrypted.",
+            status_code=400,
+        )
 
     # Check if token needs refresh
     _maybe_refresh_token(db, config)
@@ -117,12 +164,23 @@ def sync_instagram_posts(db: Session) -> Dict[str, Any]:
     try:
         media_items = fetch_instagram_media(config["access_token"], config["user_id"])
     except httpx.HTTPStatusError as e:
-        logger.error(f"Instagram API error: {e.response.status_code} - {e.response.text}")
-        return {"synced": 0, "deleted": 0}
-    except Exception as e:
-        logger.error(f"Failed to fetch Instagram media: {e}")
-        return {"synced": 0, "deleted": 0}
+        message = _api_error_message(e.response)
+        logger.error(f"Instagram API error: {e.response.status_code} - {message}")
+        raise InstagramSyncError(f"Instagram API error: {message}") from e
+    except httpx.HTTPError as e:
+        logger.error(f"Failed to reach Instagram API: {e}")
+        raise InstagramSyncError("Could not reach the Instagram API. Try again later.") from e
 
+    try:
+        return _save_media_items(db, media_items)
+    except SQLAlchemyError as e:
+        db.rollback()
+        logger.error(f"Failed to save Instagram posts: {e}")
+        raise InstagramSyncError("Failed to save Instagram posts to the gallery.") from e
+
+
+def _save_media_items(db: Session, media_items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Upsert fetched media into gallery_posts and remove stale Instagram posts."""
     fetched_external_ids = set()
     synced_count = 0
 
@@ -202,6 +260,11 @@ def sync_instagram_posts(db: Session) -> Dict[str, Any]:
 
 def _maybe_refresh_token(db: Session, config: Dict[str, Any]) -> None:
     """Refresh the long-lived token if it's close to expiring."""
+    # ig_refresh_token only accepts Instagram Login tokens. Page tokens made
+    # from a long-lived Facebook user token do not expire.
+    if is_facebook_login_token(config["access_token"]):
+        return
+
     expires_at_str = config.get("token_expires_at")
     if not expires_at_str:
         return
@@ -255,7 +318,7 @@ def maybe_trigger_sync(db: Session) -> None:
     Non-blocking: spawns a daemon thread if sync is needed.
     Thread-safe via _sync_lock.
     """
-    global _sync_in_progress
+    global _sync_in_progress, _last_background_attempt
 
     config = get_instagram_config(db)
     if not config:
@@ -279,6 +342,14 @@ def maybe_trigger_sync(db: Session) -> None:
         if _sync_in_progress:
             return
 
+        now = time.monotonic()
+        if (
+            _last_background_attempt is not None
+            and now - _last_background_attempt < SYNC_TTL_SECONDS
+        ):
+            return  # Recent attempt (likely failed); don't retry every request
+
+        _last_background_attempt = now
         _sync_in_progress = True
         thread = threading.Thread(target=_background_sync, daemon=True)
         thread.start()

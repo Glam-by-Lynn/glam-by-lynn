@@ -587,7 +587,13 @@ export default function AdminSettingsPage() {
         headers: { Authorization: `Bearer ${token}` },
       });
 
-      if (!response.ok) throw new Error("Sync failed");
+      if (!response.ok) {
+        // Surface the backend's reason (e.g. Instagram's "Invalid OAuth access token").
+        const errorBody = await response.json().catch(() => null);
+        throw new Error(
+          typeof errorBody?.detail === "string" ? errorBody.detail : "Instagram sync failed"
+        );
+      }
 
       const data = await response.json();
       setInstagramLastSync(new Date().toISOString());
@@ -1050,8 +1056,11 @@ export default function AdminSettingsPage() {
                       >
                         Facebook Graph API Explorer
                         <ExternalLink className="h-3 w-3" />
-                      </a>
-                      . Tokens are valid for 60 days and auto-refresh during sync.
+                      </a>{" "}
+                      (a Facebook Page token, starting &quot;EAA&quot;) or use an Instagram Login
+                      token (starting &quot;IG&quot;). Instagram Login tokens last 60 days and
+                      auto-refresh during sync; Page tokens from a long-lived user token do not
+                      expire.
                     </p>
                   </div>
                 </div>

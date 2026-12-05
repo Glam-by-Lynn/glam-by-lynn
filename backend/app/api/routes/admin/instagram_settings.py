@@ -1,7 +1,7 @@
 """Admin routes for Instagram integration settings."""
 import logging
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -14,7 +14,7 @@ from app.schemas.instagram_settings import (
     InstagramSyncResponse,
 )
 from app.services import site_settings_service
-from app.services.instagram_service import sync_instagram_posts
+from app.services.instagram_service import InstagramSyncError, sync_instagram_posts
 
 logger = logging.getLogger(__name__)
 
@@ -83,12 +83,19 @@ def update_instagram_settings(
     "/admin/settings/instagram/sync",
     response_model=InstagramSyncResponse,
     summary="Trigger manual Instagram sync",
+    responses={
+        400: {"description": "Instagram sync is not enabled or not configured"},
+        502: {"description": "Instagram API call failed or posts could not be saved"},
+    },
 )
 def trigger_instagram_sync(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_super_admin),
 ) -> InstagramSyncResponse:
-    result = sync_instagram_posts(db)
+    try:
+        result = sync_instagram_posts(db)
+    except InstagramSyncError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.message)
     return InstagramSyncResponse(
         synced=result["synced"],
         deleted=result["deleted"],
