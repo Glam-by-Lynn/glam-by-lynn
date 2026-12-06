@@ -181,10 +181,15 @@ export interface HomepageData {
   featuredProducts: HomepageProduct[];
   categories: HomepageCategory[];
   testimonials: HomepageTestimonial[];
+  /** Hero mosaic looks: admin-featured first, then the newest (API order). */
+  heroPosts: GalleryPost[];
 }
 
+/** Keep in step with HERO_MOSAIC_SIZE in components/home/HeroMosaic.tsx. */
+const HERO_POST_COUNT = 5;
+
 export async function getHomepageData(): Promise<HomepageData> {
-  const [featured, products, categories, testimonials] = await Promise.all([
+  const [featured, products, categories, testimonials, gallery] = await Promise.all([
     fetchJson<Paginated<HomepageServicePackage> | HomepageServicePackage[]>(
       `${API_ENDPOINTS.SERVICES.LIST}?is_featured=true&page_size=3`,
       "featured services"
@@ -200,6 +205,10 @@ export async function getHomepageData(): Promise<HomepageData> {
     fetchJson<Paginated<HomepageTestimonial> | HomepageTestimonial[]>(
       `${API_ENDPOINTS.TESTIMONIALS.FEATURED}?limit=3`,
       "featured testimonials"
+    ),
+    fetchJson<GalleryListResponse>(
+      `${API_ENDPOINTS.GALLERY.LIST}?page=1&page_size=${HERO_POST_COUNT}`,
+      "hero gallery posts"
     ),
   ]);
 
@@ -224,6 +233,7 @@ export async function getHomepageData(): Promise<HomepageData> {
     featuredProducts: unwrap<HomepageProduct>(products),
     categories: unwrap<HomepageCategory>(categories),
     testimonials: unwrap<HomepageTestimonial>(testimonials),
+    heroPosts: gallery?.items ?? [],
   };
 }
 
