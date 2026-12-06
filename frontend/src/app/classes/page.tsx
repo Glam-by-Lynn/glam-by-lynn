@@ -24,6 +24,9 @@ import {
 import { MakeupClass, ClassEnrollmentCreate, PaginatedResponse } from "@/types";
 import { API_BASE_URL, API_ENDPOINTS } from "@/config/api";
 import { resolveImageUrl } from "@/lib/utils";
+import { getTopicLabel } from "@/lib/classes";
+import { TopicToggleGroup } from "@/components/classes/TopicToggleGroup";
+import { ActiveClassFilters } from "@/components/classes/ActiveClassFilters";
 import { Loader2, Clock, Tag, CheckCircle2, GraduationCap, X } from "lucide-react";
 
 const SKILL_LEVELS = [
@@ -32,25 +35,14 @@ const SKILL_LEVELS = [
   { value: "advanced", label: "Advanced", color: "bg-red-500" },
 ];
 
-const TOPICS = [
-  { value: "bridal", label: "Bridal" },
-  { value: "everyday", label: "Everyday" },
-  { value: "special_effects", label: "Special Effects" },
-  { value: "editorial", label: "Editorial" },
-  { value: "corrective", label: "Corrective" },
-  { value: "stage_theater", label: "Stage/Theater" },
-  { value: "airbrush", label: "Airbrush" },
-  { value: "contouring", label: "Contouring" },
-  { value: "eye_makeup", label: "Eye Makeup" },
-  { value: "other", label: "Other" },
-];
-
 export default function ClassesPage() {
   const [classes, setClasses] = useState<MakeupClass[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedLevel, setSelectedLevel] = useState<string | null>(null);
-  const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
+  // Classes covering at least one selected topic are shown; none = all.
+  const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
 
   // Enrollment modal state
   const [enrollModalOpen, setEnrollModalOpen] = useState(false);
@@ -74,7 +66,7 @@ export default function ClassesPage() {
 
       const params = new URLSearchParams();
       if (selectedLevel) params.append("skillLevel", selectedLevel);
-      if (selectedTopic) params.append("topic", selectedTopic);
+      selectedTopics.forEach((topic) => params.append("topics", topic));
 
       const response = await fetch(
         `${API_BASE_URL}${API_ENDPOINTS.CLASSES.LIST}?${params.toString()}`
@@ -86,13 +78,14 @@ export default function ClassesPage() {
 
       const data: PaginatedResponse<MakeupClass> = await response.json();
       setClasses(data.items);
+      setTotal(data.total);
     } catch (err) {
       console.error("Failed to fetch classes:", err);
       setError("Failed to load classes. Please try again later.");
     } finally {
       setLoading(false);
     }
-  }, [selectedLevel, selectedTopic]);
+  }, [selectedLevel, selectedTopics]);
 
   useEffect(() => {
     fetchClasses();
@@ -149,11 +142,6 @@ export default function ClassesPage() {
     ) : (
       <Badge>{level}</Badge>
     );
-  };
-
-  const getTopicLabel = (topic: string) => {
-    const t = TOPICS.find((t) => t.value === topic);
-    return t?.label || topic;
   };
 
   const formatPrice = (priceFrom?: number, priceTo?: number) => {
@@ -218,27 +206,33 @@ export default function ClassesPage() {
 
           {/* Topic Filter */}
           <div>
-            <p className="mb-2 text-sm font-medium text-muted-foreground">Topic</p>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant={selectedTopic === null ? "secondary" : "outline"}
-                size="sm"
-                onClick={() => setSelectedTopic(null)}
-              >
-                All Topics
-              </Button>
-              {TOPICS.map((topic) => (
-                <Button
-                  key={topic.value}
-                  variant={selectedTopic === topic.value ? "secondary" : "outline"}
-                  size="sm"
-                  onClick={() => setSelectedTopic(topic.value)}
-                >
-                  {topic.label}
-                </Button>
-              ))}
-            </div>
+            <p className="mb-2 text-sm font-medium text-muted-foreground">
+              Topics
+              <span className="ml-2 font-normal">
+                {selectedTopics.length > 1
+                  ? "· showing classes that cover any of these"
+                  : "· select one or more"}
+              </span>
+            </p>
+            <TopicToggleGroup
+              label="Filter by topic"
+              allLabel="All Topics"
+              selected={selectedTopics}
+              onChange={setSelectedTopics}
+            />
           </div>
+
+          <ActiveClassFilters
+            levelLabel={SKILL_LEVELS.find((l) => l.value === selectedLevel)?.label}
+            topics={selectedTopics}
+            total={loading ? null : error ? 0 : total}
+            onRemoveLevel={() => setSelectedLevel(null)}
+            onRemoveTopic={(topic) => setSelectedTopics((prev) => prev.filter((t) => t !== topic))}
+            onReset={() => {
+              setSelectedLevel(null);
+              setSelectedTopics([]);
+            }}
+          />
         </div>
       </section>
 
@@ -283,7 +277,11 @@ export default function ClassesPage() {
                 <CardHeader>
                   <div className="flex flex-wrap items-center gap-2 mb-2">
                     {getSkillLevelBadge(cls.skillLevel)}
-                    <Badge variant="outline">{getTopicLabel(cls.topic)}</Badge>
+                    {cls.topics.map((topic) => (
+                      <Badge key={topic} variant="outline">
+                        {getTopicLabel(topic)}
+                      </Badge>
+                    ))}
                   </div>
                   <CardTitle className="text-xl">{cls.title}</CardTitle>
                   {cls.description && (

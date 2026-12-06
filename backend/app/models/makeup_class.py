@@ -15,7 +15,7 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import ARRAY as PG_ARRAY, UUID
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -34,8 +34,8 @@ class MakeupClass(Base):
     # Skill level: beginner, intermediate, advanced
     skill_level = Column(String(50), nullable=False, index=True)
 
-    # Topic/category: bridal, everyday, special_effects, editorial, etc.
-    topic = Column(String(100), nullable=False, index=True)
+    # Topics covered (one or more): bridal, everyday, special_effects, ...
+    topics = Column(PG_ARRAY(String(100)), nullable=False)
 
     # Duration in days (can be decimal for half days)
     duration_days = Column(Numeric(4, 1), nullable=False)
@@ -74,8 +74,8 @@ class MakeupClass(Base):
             name="makeup_classes_skill_level_check",
         ),
         CheckConstraint(
-            "topic IN ('bridal', 'everyday', 'special_effects', 'editorial', 'corrective', 'stage_theater', 'airbrush', 'contouring', 'eye_makeup', 'other')",
-            name="makeup_classes_topic_check",
+            "cardinality(topics) >= 1 AND topics <@ ARRAY['bridal', 'everyday', 'special_effects', 'editorial', 'corrective', 'stage_theater', 'airbrush', 'contouring', 'eye_makeup', 'other']::varchar[]",
+            name="makeup_classes_topics_check",
         ),
         CheckConstraint("duration_days > 0", name="makeup_classes_duration_check"),
         CheckConstraint(
@@ -89,7 +89,8 @@ class MakeupClass(Base):
             "price_to IS NULL OR price_from IS NULL OR price_to >= price_from",
             name="makeup_classes_price_range_check",
         ),
-        Index("idx_makeup_classes_level_topic", "skill_level", "topic"),
+        # GIN index serves the "covers any of these topics" (&&) filter.
+        Index("idx_makeup_classes_topics", "topics", postgresql_using="gin"),
     )
 
     def __repr__(self) -> str:

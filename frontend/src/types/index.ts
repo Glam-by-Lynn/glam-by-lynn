@@ -2,6 +2,8 @@
  * Shared TypeScript type definitions
  */
 
+import type { ClassTopic } from "@/lib/classes";
+
 // User types
 export interface User {
   id: string;
@@ -324,7 +326,8 @@ export interface MakeupClass {
   slug: string;
   description?: string;
   skillLevel: "beginner" | "intermediate" | "advanced";
-  topic: "bridal" | "everyday" | "special_effects" | "editorial" | "corrective" | "stage_theater" | "airbrush" | "contouring" | "eye_makeup" | "other";
+  /** One or more topics the class covers. */
+  topics: ClassTopic[];
   durationDays: number;
   priceFrom?: number;
   priceTo?: number;
@@ -368,7 +371,7 @@ export interface MakeupClassCreate {
   title: string;
   description?: string;
   skillLevel: "beginner" | "intermediate" | "advanced";
-  topic: string;
+  topics: string[];
   durationDays: number;
   priceFrom?: number;
   priceTo?: number;
@@ -384,7 +387,7 @@ export interface MakeupClassUpdate {
   title?: string;
   description?: string;
   skillLevel?: "beginner" | "intermediate" | "advanced";
-  topic?: string;
+  topics?: string[];
   durationDays?: number;
   priceFrom?: number;
   priceTo?: number;

@@ -6,6 +6,7 @@ import axios from "axios";
 import { useRequireAdmin } from "@/hooks/useAuth";
 import { MakeupClass, PaginatedResponse } from "@/types";
 import { API_BASE_URL, API_ENDPOINTS } from "@/config/api";
+import { CLASS_TOPICS, getTopicLabel } from "@/lib/classes";
 import { extractErrorMessage } from "@/lib/error-utils";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -17,19 +18,6 @@ const SKILL_LEVELS = [
   { value: "beginner", label: "Beginner" },
   { value: "intermediate", label: "Intermediate" },
   { value: "advanced", label: "Advanced" },
-];
-
-const TOPICS = [
-  { value: "bridal", label: "Bridal" },
-  { value: "everyday", label: "Everyday" },
-  { value: "special_effects", label: "Special Effects" },
-  { value: "editorial", label: "Editorial" },
-  { value: "corrective", label: "Corrective" },
-  { value: "stage_theater", label: "Stage/Theater" },
-  { value: "airbrush", label: "Airbrush" },
-  { value: "contouring", label: "Contouring" },
-  { value: "eye_makeup", label: "Eye Makeup" },
-  { value: "other", label: "Other" },
 ];
 
 export function ClassesList() {
@@ -78,7 +66,7 @@ export function ClassesList() {
         });
 
         if (selectedLevel) params.append("skillLevel", selectedLevel);
-        if (selectedTopic) params.append("topic", selectedTopic);
+        if (selectedTopic) params.append("topics", selectedTopic);
         if (statusFilter === "active") params.append("isActive", "true");
         if (statusFilter === "inactive") params.append("isActive", "false");
 
@@ -160,11 +148,6 @@ export function ClassesList() {
   const getSkillLevelLabel = (level: string) => {
     const skill = SKILL_LEVELS.find((s) => s.value === level);
     return skill?.label || level;
-  };
-
-  const getTopicLabel = (topic: string) => {
-    const t = TOPICS.find((t) => t.value === topic);
-    return t?.label || topic;
   };
 
   const formatPrice = (priceFrom?: number, priceTo?: number) => {
@@ -251,7 +234,7 @@ export function ClassesList() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Topics</SelectItem>
-                {TOPICS.map((topic) => (
+                {CLASS_TOPICS.map((topic) => (
                   <SelectItem key={topic.value} value={topic.value}>
                     {topic.label}
                   </SelectItem>
@@ -356,7 +339,7 @@ export function ClassesList() {
                         {getSkillLevelLabel(cls.skillLevel)}
                       </td>
                       <td className="px-6 py-4 text-sm text-foreground">
-                        {getTopicLabel(cls.topic)}
+                        {cls.topics.map(getTopicLabel).join(", ")}
                       </td>
                       <td className="px-6 py-4 text-sm text-foreground">
                         {cls.durationDays} {cls.durationDays === 1 ? "day" : "days"}

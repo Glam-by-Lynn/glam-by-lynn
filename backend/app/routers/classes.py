@@ -3,7 +3,7 @@ Public Makeup Classes API routes
 Publicly accessible endpoints for customers to view classes and register interest
 """
 import math
-from typing import Optional
+from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -21,6 +21,14 @@ from app.services import makeup_class_service
 router = APIRouter(prefix="/classes", tags=["classes"])
 
 
+
+def _topic_filter(topics: Optional[List[str]], topic: Optional[str]) -> Optional[List[str]]:
+    """Merge ``?topics=a&topics=b`` (or ``?topics=a,b``) with the legacy ``?topic=``."""
+    selected = [t.strip() for value in (topics or []) for t in value.split(",") if t.strip()]
+    if topic:
+        selected.append(topic)
+    return selected or None
+
 @router.get("", response_model=MakeupClassListResponse)
 async def list_active_classes(
     page: int = Query(1, ge=1, description="Page number"),
@@ -30,10 +38,11 @@ async def list_active_classes(
         alias="skillLevel",
         description="Filter by skill level (beginner, intermediate, advanced)",
     ),
-    topic: Optional[str] = Query(
+    topics: Optional[List[str]] = Query(
         None,
-        description="Filter by topic (bridal, everyday, special_effects, editorial, etc.)",
+        description="Classes covering at least one of these topics (repeat the parameter or comma-separate)",
     ),
+    topic: Optional[str] = Query(None, description="Deprecated: use topics"),
     db: Session = Depends(get_db),
 ):
     """
@@ -47,7 +56,7 @@ async def list_active_classes(
     - **page**: Page number (default: 1)
     - **pageSize**: Items per page (default: 20, max: 100)
     - **skillLevel**: Filter by skill level (beginner, intermediate, advanced)
-    - **topic**: Filter by topic
+    - **topics**: Classes covering at least one of these topics
 
     Returns:
     - Makeup classes with details
@@ -61,7 +70,7 @@ async def list_active_classes(
         skip=skip,
         limit=page_size,
         skill_level=skill_level,
-        topic=topic,
+        topics=_topic_filter(topics, topic),
         is_active=True,
     )
 
