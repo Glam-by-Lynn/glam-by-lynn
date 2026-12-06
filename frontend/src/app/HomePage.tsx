@@ -30,6 +30,10 @@ import { useAuth } from "@/hooks/useAuth";
 import { useCart } from "@/hooks/useCart";
 import { toast } from "sonner";
 import { openCartDrawer } from "@/lib/cartEvents";
+import { cn } from "@/lib/utils";
+import { fetchGalleryPosts } from "@/lib/gallery";
+import { HeroMosaic, HERO_MOSAIC_SIZE } from "@/components/home/HeroMosaic";
+import type { GalleryPost } from "@/types";
 import type {
   Category,
   Product,
@@ -42,6 +46,7 @@ interface HomePageProps {
   featuredProducts: Product[];
   categories: Category[];
   testimonials: Testimonial[];
+  heroPosts: GalleryPost[];
 }
 
 export default function Home({
@@ -49,8 +54,30 @@ export default function Home({
   featuredProducts,
   categories,
   testimonials,
+  heroPosts: initialHeroPosts,
 }: HomePageProps) {
   const router = useRouter();
+
+  // The server render is cached (ISR, 5 minutes, served stale until a visit
+  // regenerates it), so its hero looks can predate the latest Instagram sync
+  // or carry image URLs that have since expired. Refresh them quietly; on
+  // failure the server-rendered looks stay.
+  const [heroPosts, setHeroPosts] = useState<GalleryPost[]>(initialHeroPosts);
+  useEffect(() => {
+    let cancelled = false;
+    fetchGalleryPosts({ page: 1, pageSize: HERO_MOSAIC_SIZE })
+      .then((response) => {
+        if (!cancelled) setHeroPosts(response.items);
+      })
+      .catch(() => {
+        /* keep the server-rendered looks */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  // Too few looks to fill the mosaic: fall back to the centred text hero.
+  const showMosaic = heroPosts.length >= HERO_MOSAIC_SIZE;
   const { authenticated, session } = useAuth();
 
   const [newsletterEmail, setNewsletterEmail] = useState("");
@@ -198,27 +225,28 @@ export default function Home({
         {/* Animated pink glow background effect */}
         <div className="absolute -right-1/2 -top-1/2 h-[200%] w-[200%] bg-pink-subtle animate-hero-pulse" />
         <div className="absolute inset-0 bg-grid-pattern opacity-5" />
-        <div className="container relative mx-auto px-4 py-20 md:py-32">
-          <div className="mx-auto max-w-4xl text-center">
+        <div className={cn("container relative mx-auto px-4", showMosaic ? "py-12 md:py-16 lg:py-20" : "py-20 md:py-32")}>
+          <div className={showMosaic ? "grid items-center gap-10 lg:grid-cols-2 lg:gap-12" : "mx-auto max-w-4xl text-center"}>
+           <div className={showMosaic ? "text-center lg:text-left" : undefined}>
             <Badge className="mb-6 px-4 py-2 bg-vision-gradient text-white border-0 shadow-lg shadow-pink-500/30">
               <Sparkles className="mr-2 h-4 w-4 inline" />
               Premium Beauty Services & Products
             </Badge>
-            <h1 className="mb-6 text-5xl font-bold tracking-tight md:text-7xl drop-shadow-lg">
+            <h1 className={cn("mb-6 text-5xl font-bold tracking-tight drop-shadow-lg", showMosaic ? "md:text-6xl xl:text-7xl" : "md:text-7xl")}>
               <span className="text-white">Glam by</span>{" "}
               <span className="text-[#FFB6C1]">Lynn</span>
             </h1>
             <p className="mb-8 text-lg text-white/80 md:text-xl lg:text-2xl">
               Makeup artistry at its best
             </p>
-            <div className="flex flex-col justify-center gap-4 sm:flex-row">
+            <div className={cn("flex flex-col justify-center gap-4 sm:flex-row", showMosaic && "lg:justify-start")}>
               <Button asChild size="lg" className="group bg-pink-gradient hover:opacity-90 text-white border-0 shadow-lg shadow-pink-500/30">
                 <Link href="/services">
                   Book a Service
                   <ArrowRight className="ml-2 h-4 w-4 transition-transform group-hover:translate-x-1" />
                 </Link>
               </Button>
-              <Button asChild variant="outline" size="lg" className="group border-[#FFB6C1] text-[#FFB6C1] hover:bg-[#FFB6C1]/20 hover:text-white">
+              <Button asChild variant="outline" size="lg" className="group border-[#FFB6C1] bg-transparent text-[#FFB6C1] hover:bg-[#FFB6C1]/20 hover:text-white">
                 <Link href="/products">
                   <ShoppingBag className="mr-2 h-4 w-4" />
                   Shop Products
@@ -227,7 +255,7 @@ export default function Home({
             </div>
 
             {/* Trust Indicators */}
-            <div className="mt-12 flex flex-wrap justify-center gap-6 text-sm text-white/70">
+            <div className={cn("flex flex-wrap justify-center gap-6 text-sm text-white/70", showMosaic ? "mt-8 lg:justify-start" : "mt-12")}>
               <div className="flex items-center gap-2">
                 <CheckCircle className="h-4 w-4 text-[#FFB6C1]" />
                 <span>Professional Certified</span>
@@ -241,6 +269,17 @@ export default function Home({
                 <span>Based in Kitui & Nairobi</span>
               </div>
             </div>
+            {showMosaic && (
+              <Link
+                href="/gallery"
+                className="group mt-6 inline-flex items-center gap-1 text-sm font-medium text-[#FFB6C1] hover:text-white"
+              >
+                See more of our work
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              </Link>
+            )}
+           </div>
+            {showMosaic && <HeroMosaic posts={heroPosts} />}
           </div>
         </div>
       </section>
@@ -664,7 +703,9 @@ export default function Home({
           </div>
         </section>
 
-        {/* Testimonials Section */}
+        {/* Testimonials Section: hidden until there is at least one testimonial,
+            since an empty "No testimonials yet" state undermines trust. */}
+        {testimonials.length > 0 && (
         <section className="border-t border-border py-16 md:py-20">
           <div className="container mx-auto px-4">
             <FadeInSection direction="down" delay={0.1}>
@@ -678,8 +719,7 @@ export default function Home({
               </div>
             </FadeInSection>
 
-            {testimonials.length > 0 ? (
-              <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
                 {testimonials.map((testimonial, index) => (
                   <FadeInSection key={testimonial.id} direction="up" delay={0.2 + (index % 3) * 0.1}>
                     <Card className="flex flex-col">
@@ -710,12 +750,6 @@ export default function Home({
                   </FadeInSection>
                 ))}
               </div>
-            ) : (
-              <div className="py-12 text-center text-muted-foreground">
-                <Star className="mx-auto mb-4 h-12 w-12 opacity-50" />
-                <p>No testimonials yet</p>
-              </div>
-            )}
 
             <FadeInSection direction="up" delay={0.5}>
               <div className="mt-10 text-center">
@@ -729,6 +763,7 @@ export default function Home({
             </FadeInSection>
           </div>
         </section>
+        )}
 
         {/* Newsletter Section - only shown when enabled by admin */}
         {publicSettings.enable_newsletter && (

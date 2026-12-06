@@ -22,7 +22,8 @@ import { GalleryGridSkeleton } from "@/components/LoadingStates";
 import { fetchGalleryPosts, GalleryFilters } from "@/lib/gallery";
 import { GalleryPost } from "@/types";
 import { handleApiError } from "@/lib/api-error-handler";
-import { Image as ImageIcon, Video, X, ChevronLeft, ChevronRight, Instagram, Music, Sparkles } from "lucide-react";
+import { Image as ImageIcon, Video, ChevronLeft, ChevronRight, Instagram, Music, Sparkles } from "lucide-react";
+import { GalleryLightbox, SourceIcon } from "@/components/gallery/GalleryLightbox";
 import Image from "next/image";
 
 interface GalleryBrowserProps {
@@ -41,8 +42,7 @@ export default function GalleryBrowser({
   const [totalPages, setTotalPages] = useState(initialTotalPages);
   const [mediaFilter, setMediaFilter] = useState<"all" | "image" | "video">("all");
   const [sourceFilter, setSourceFilter] = useState<"all" | "instagram" | "tiktok" | "original">("all");
-  const [lightboxPost, setLightboxPost] = useState<GalleryPost | null>(null);
-  const [lightboxIndex, setLightboxIndex] = useState<number>(-1);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const pageSize = 12;
 
@@ -110,45 +110,6 @@ export default function GalleryBrowser({
   ) => {
     setSourceFilter(value);
     setPage(1);
-  };
-
-  const openLightbox = (post: GalleryPost, index: number) => {
-    setLightboxPost(post);
-    setLightboxIndex(index);
-  };
-
-  const closeLightbox = () => {
-    setLightboxPost(null);
-    setLightboxIndex(-1);
-  };
-
-  const goToPrevious = () => {
-    if (lightboxIndex > 0) {
-      const newIndex = lightboxIndex - 1;
-      setLightboxIndex(newIndex);
-      setLightboxPost(posts[newIndex]);
-    }
-  };
-
-  const goToNext = () => {
-    if (lightboxIndex < posts.length - 1) {
-      const newIndex = lightboxIndex + 1;
-      setLightboxIndex(newIndex);
-      setLightboxPost(posts[newIndex]);
-    }
-  };
-
-  const getSourceIcon = (sourceType?: string) => {
-    switch (sourceType) {
-      case "instagram":
-        return <Instagram className="h-4 w-4" />;
-      case "tiktok":
-        return <Music className="h-4 w-4" />;
-      case "original":
-        return <Sparkles className="h-4 w-4" />;
-      default:
-        return null;
-    }
   };
 
   return (
@@ -275,7 +236,7 @@ export default function GalleryBrowser({
                     <div
                       key={post.id}
                       className="group relative aspect-square overflow-hidden rounded-lg bg-muted cursor-pointer transition-transform hover:scale-[1.02]"
-                      onClick={() => openLightbox(post, index)}
+                      onClick={() => setLightboxIndex(index)}
                     >
                       {post.mediaType === "image" ? (
                         <Image
@@ -314,7 +275,7 @@ export default function GalleryBrowser({
                           <div className="flex items-center gap-2">
                             {post.sourceType && (
                               <div className="flex items-center gap-1 text-xs">
-                                {getSourceIcon(post.sourceType)}
+                                <SourceIcon sourceType={post.sourceType} />
                                 <span className="capitalize">{post.sourceType}</span>
                               </div>
                             )}
@@ -389,109 +350,12 @@ export default function GalleryBrowser({
 
       <Footer />
 
-      {/* Lightbox */}
-      {lightboxPost && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90"
-          onClick={closeLightbox}
-        >
-          {/* Close Button */}
-          <button
-            onClick={closeLightbox}
-            className="absolute top-4 right-4 z-10 rounded-full bg-white/10 p-2 text-white hover:bg-white/20 transition-colors"
-            aria-label="Close lightbox"
-          >
-            <X className="h-6 w-6" />
-          </button>
-
-          {/* Navigation Buttons */}
-          {lightboxIndex > 0 && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                goToPrevious();
-              }}
-              className="absolute left-4 z-10 rounded-full bg-white/10 p-2 text-white hover:bg-white/20 transition-colors"
-              aria-label="Previous"
-            >
-              <ChevronLeft className="h-6 w-6" />
-            </button>
-          )}
-
-          {lightboxIndex < posts.length - 1 && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                goToNext();
-              }}
-              className="absolute right-4 z-10 rounded-full bg-white/10 p-2 text-white hover:bg-white/20 transition-colors"
-              aria-label="Next"
-            >
-              <ChevronRight className="h-6 w-6" />
-            </button>
-          )}
-
-          {/* Content */}
-          <div
-            className="relative max-h-[90vh] max-w-[90vw]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {lightboxPost.mediaType === "image" ? (
-              <img
-                src={lightboxPost.mediaUrl}
-                alt={lightboxPost.caption || "Gallery image"}
-                className="max-h-[90vh] max-w-[90vw] object-contain"
-              />
-            ) : (
-              <video
-                src={lightboxPost.mediaUrl}
-                poster={lightboxPost.thumbnailUrl}
-                controls
-                autoPlay
-                className="max-h-[90vh] max-w-[90vw] object-contain"
-              />
-            )}
-
-            {/* Caption & Meta */}
-            {(lightboxPost.caption || lightboxPost.externalPermalink) && (
-              <div className="absolute bottom-0 left-0 right-0 bg-black/70 p-4 text-white">
-                {lightboxPost.caption && (
-                  <p className="text-sm md:text-base">{lightboxPost.caption}</p>
-                )}
-                <div className="flex items-center gap-3 mt-2">
-                  {lightboxPost.sourceType && (
-                    <div className="flex items-center gap-1 text-xs">
-                      {getSourceIcon(lightboxPost.sourceType)}
-                      <span className="capitalize">{lightboxPost.sourceType}</span>
-                    </div>
-                  )}
-                  {lightboxPost.tags && lightboxPost.tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {lightboxPost.tags.map((tag) => (
-                        <span key={tag} className="text-xs bg-white/20 px-2 py-1 rounded">
-                          #{tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {lightboxPost.externalPermalink && (
-                    <a
-                      href={lightboxPost.externalPermalink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs bg-white/20 hover:bg-white/30 px-2 py-1 rounded transition-colors ml-auto"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <Instagram className="h-3 w-3" />
-                      View on Instagram
-                    </a>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      <GalleryLightbox
+        posts={posts}
+        index={lightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+        onNavigate={setLightboxIndex}
+      />
     </div>
   );
 }
