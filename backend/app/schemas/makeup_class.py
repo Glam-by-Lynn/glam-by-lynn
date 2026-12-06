@@ -1,9 +1,9 @@
 """Makeup class schemas for API requests and responses."""
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, computed_field, field_validator, model_validator
 
 
 # === Enum-like constants ===
@@ -23,6 +23,27 @@ CLASS_TOPICS = [
 ENROLLMENT_STATUSES = ["pending", "contacted", "confirmed", "completed", "cancelled"]
 
 
+def normalize_topics(values: list[str]) -> list[str]:
+    """Validate topics, dropping duplicates while keeping the given order."""
+    invalid = [v for v in values if v not in CLASS_TOPICS]
+    if invalid:
+        raise ValueError(f"topics must be from: {', '.join(CLASS_TOPICS)}")
+    topics = list(dict.fromkeys(values))
+    if not topics:
+        raise ValueError("at least one topic is required")
+    return topics
+
+
+def _accept_legacy_topic(data: Any) -> Any:
+    """Map a pre-multi-topic ``topic: "x"`` payload onto ``topics: ["x"]``."""
+    if isinstance(data, dict) and "topic" in data and "topics" not in data:
+        data = {**data}
+        legacy = data.pop("topic")
+        if legacy is not None:
+            data["topics"] = [legacy]
+    return data
+
+
 # === MakeupClass Schemas ===
 
 
@@ -32,13 +53,15 @@ class MakeupClassBase(BaseModel):
     title: str = Field(..., min_length=2, max_length=255)
     description: Optional[str] = None
     skill_level: str = Field(..., alias="skillLevel")
-    topic: str
+    topics: list[str]
     duration_days: float = Field(..., gt=0, alias="durationDays")
     price_from: Optional[float] = Field(None, ge=0, alias="priceFrom")
     price_to: Optional[float] = Field(None, ge=0, alias="priceTo")
     what_you_learn: Optional[list[str]] = Field(None, alias="whatYouLearn")
     requirements: Optional[list[str]] = None
     image_url: Optional[str] = Field(None, alias="imageUrl")
+
+    _legacy_topic = model_validator(mode="before")(_accept_legacy_topic)
 
     @field_validator("skill_level")
     @classmethod
@@ -47,12 +70,10 @@ class MakeupClassBase(BaseModel):
             raise ValueError(f"skill_level must be one of: {', '.join(SKILL_LEVELS)}")
         return v
 
-    @field_validator("topic")
+    @field_validator("topics")
     @classmethod
-    def validate_topic(cls, v: str) -> str:
-        if v not in CLASS_TOPICS:
-            raise ValueError(f"topic must be one of: {', '.join(CLASS_TOPICS)}")
-        return v
+    def validate_topics(cls, v: list[str]) -> list[str]:
+        return normalize_topics(v)
 
     model_config = {"populate_by_name": True}
 
@@ -71,7 +92,7 @@ class MakeupClassUpdate(BaseModel):
     title: Optional[str] = Field(None, min_length=2, max_length=255)
     description: Optional[str] = None
     skill_level: Optional[str] = Field(None, alias="skillLevel")
-    topic: Optional[str] = None
+    topics: Optional[list[str]] = None
     duration_days: Optional[float] = Field(None, gt=0, alias="durationDays")
     price_from: Optional[float] = Field(None, ge=0, alias="priceFrom")
     price_to: Optional[float] = Field(None, ge=0, alias="priceTo")
@@ -89,12 +110,15 @@ class MakeupClassUpdate(BaseModel):
             raise ValueError(f"skill_level must be one of: {', '.join(SKILL_LEVELS)}")
         return v
 
-    @field_validator("topic")
+    _legacy_topic = model_validator(mode="before")(_accept_legacy_topic)
+
+    @field_validator("topics")
     @classmethod
-    def validate_topic(cls, v: Optional[str]) -> Optional[str]:
-        if v is not None and v not in CLASS_TOPICS:
-            raise ValueError(f"topic must be one of: {', '.join(CLASS_TOPICS)}")
-        return v
+    def validate_topics(cls, v: Optional[list[str]]) -> Optional[list[str]]:
+        # Topics are required on a class, so null can't clear them.
+        if v is None:
+            raise ValueError("topics cannot be null")
+        return normalize_topics(v)
 
     model_config = {"populate_by_name": True}
 
@@ -107,7 +131,7 @@ class MakeupClassResponse(BaseModel):
     slug: str
     description: Optional[str] = None
     skill_level: str = Field(..., alias="skillLevel")
-    topic: str
+    topics: list[str]
     duration_days: float = Field(..., alias="durationDays")
     price_from: Optional[float] = Field(None, alias="priceFrom")
     price_to: Optional[float] = Field(None, alias="priceTo")
@@ -119,6 +143,12 @@ class MakeupClassResponse(BaseModel):
     display_order: int = Field(..., alias="displayOrder")
     created_at: datetime = Field(..., alias="createdAt")
     updated_at: datetime = Field(..., alias="updatedAt")
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def topic(self) -> str:
+        """Deprecated: first topic, for clients built before ``topics``."""
+        return self.topics[0]
 
     model_config = {"from_attributes": True, "populate_by_name": True}
 

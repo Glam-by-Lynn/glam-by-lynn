@@ -6,7 +6,8 @@ from datetime import date as date_type, datetime
 from typing import List, Optional, Tuple
 from uuid import UUID
 
-from sqlalchemy import func
+from sqlalchemy import String, cast, func
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.makeup_class import ClassEnrollment, MakeupClass
@@ -126,7 +127,7 @@ def create_makeup_class(db: Session, data: MakeupClassCreate) -> MakeupClass:
         slug=slug,
         description=data.description,
         skill_level=data.skill_level,
-        topic=data.topic,
+        topics=data.topics,
         duration_days=data.duration_days,
         price_from=data.price_from,
         price_to=data.price_to,
@@ -194,7 +195,7 @@ def get_makeup_classes(
     skip: int = 0,
     limit: int = 100,
     skill_level: Optional[str] = None,
-    topic: Optional[str] = None,
+    topics: Optional[List[str]] = None,
     is_active: Optional[bool] = None,
     is_featured: Optional[bool] = None,
 ) -> Tuple[List[MakeupClass], int]:
@@ -206,7 +207,7 @@ def get_makeup_classes(
         skip: Number of records to skip
         limit: Maximum number of records to return
         skill_level: Filter by skill level
-        topic: Filter by topic
+        topics: Keep classes covering at least one of these topics
         is_active: Filter by active status
         is_featured: Filter by featured status
 
@@ -219,8 +220,11 @@ def get_makeup_classes(
     if skill_level:
         query = query.filter(MakeupClass.skill_level == skill_level)
 
-    if topic:
-        query = query.filter(MakeupClass.topic == topic)
+    if topics:
+        # Postgres && (overlap): the class covers any of the selected topics.
+        query = query.filter(
+            MakeupClass.topics.overlap(cast(topics, ARRAY(String(100))))
+        )
 
     if is_active is not None:
         query = query.filter(MakeupClass.is_active == is_active)
@@ -571,7 +575,7 @@ def export_enrollments_csv(
             "Enrollment Number",
             "Class Title",
             "Skill Level",
-            "Topic",
+            "Topics",
             "Full Name",
             "Email",
             "Phone",
@@ -588,7 +592,11 @@ def export_enrollments_csv(
         skill_level = (
             enrollment.makeup_class.skill_level if enrollment.makeup_class else "N/A"
         )
-        topic = enrollment.makeup_class.topic if enrollment.makeup_class else "N/A"
+        topic = (
+            ", ".join(enrollment.makeup_class.topics or [])
+            if enrollment.makeup_class
+            else "N/A"
+        )
         preferred_dates = ", ".join(enrollment.preferred_dates or [])
 
         writer.writerow(

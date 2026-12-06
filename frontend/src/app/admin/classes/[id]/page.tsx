@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/select";
 import { MakeupClass } from "@/types";
 import { API_BASE_URL, API_ENDPOINTS } from "@/config/api";
+import { TopicToggleGroup } from "@/components/classes/TopicToggleGroup";
 import { extractErrorMessage } from "@/lib/error-utils";
 import { Plus, X, Loader2 } from "lucide-react";
 
@@ -26,19 +27,6 @@ const SKILL_LEVELS = [
   { value: "beginner", label: "Beginner" },
   { value: "intermediate", label: "Intermediate" },
   { value: "advanced", label: "Advanced" },
-];
-
-const TOPICS = [
-  { value: "bridal", label: "Bridal" },
-  { value: "everyday", label: "Everyday" },
-  { value: "special_effects", label: "Special Effects" },
-  { value: "editorial", label: "Editorial" },
-  { value: "corrective", label: "Corrective" },
-  { value: "stage_theater", label: "Stage/Theater" },
-  { value: "airbrush", label: "Airbrush" },
-  { value: "contouring", label: "Contouring" },
-  { value: "eye_makeup", label: "Eye Makeup" },
-  { value: "other", label: "Other" },
 ];
 
 export default function EditClassPage() {
@@ -51,7 +39,7 @@ export default function EditClassPage() {
     title: "",
     description: "",
     skillLevel: "beginner",
-    topic: "bridal",
+    topics: ["bridal"] as string[],
     durationDays: 1,
     priceFrom: "",
     priceTo: "",
@@ -91,7 +79,7 @@ export default function EditClassPage() {
           title: cls.title,
           description: cls.description || "",
           skillLevel: cls.skillLevel,
-          topic: cls.topic,
+          topics: cls.topics,
           durationDays: cls.durationDays,
           priceFrom: cls.priceFrom?.toString() || "",
           priceTo: cls.priceTo?.toString() || "",
@@ -142,6 +130,10 @@ export default function EditClassPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (formData.topics.length === 0) {
+      setError("Choose at least one topic.");
+      return;
+    }
     setLoading(true);
     setError("");
 
@@ -158,7 +150,7 @@ export default function EditClassPage() {
         title: formData.title,
         description: formData.description || null,
         skillLevel: formData.skillLevel,
-        topic: formData.topic,
+        topics: formData.topics,
         durationDays: formData.durationDays,
         priceFrom: formData.priceFrom ? parseFloat(formData.priceFrom) : null,
         priceTo: formData.priceTo ? parseFloat(formData.priceTo) : null,
@@ -283,27 +275,18 @@ export default function EditClassPage() {
                 </Select>
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="topic">
-                  Topic <span className="text-destructive">*</span>
+              <div className="space-y-2 md:col-span-2">
+                <Label id="topics-label">
+                  Topics <span className="text-destructive">*</span>
+                  <span className="ml-2 font-normal text-muted-foreground">
+                    Select every topic the class covers
+                  </span>
                 </Label>
-                <Select
-                  value={formData.topic}
-                  onValueChange={(value) =>
-                    setFormData((prev) => ({ ...prev, topic: value }))
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select topic" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TOPICS.map((topic) => (
-                      <SelectItem key={topic.value} value={topic.value}>
-                        {topic.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <TopicToggleGroup
+                  label="Topics"
+                  selected={formData.topics}
+                  onChange={(topics) => setFormData((prev) => ({ ...prev, topics }))}
+                />
               </div>
             </div>
 

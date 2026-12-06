@@ -1,6 +1,6 @@
 """Admin makeup class management routes."""
 import math
-from typing import Optional
+from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -26,6 +26,14 @@ router = APIRouter(tags=["Admin Classes"])
 # === MakeupClass Admin Routes ===
 
 
+
+def _topic_filter(topics: Optional[List[str]], topic: Optional[str]) -> Optional[List[str]]:
+    """Merge ``?topics=a&topics=b`` (or ``?topics=a,b``) with the legacy ``?topic=``."""
+    selected = [t.strip() for value in (topics or []) for t in value.split(",") if t.strip()]
+    if topic:
+        selected.append(topic)
+    return selected or None
+
 @router.get(
     "/admin/classes",
     response_model=MakeupClassListResponse,
@@ -39,7 +47,11 @@ def list_all_classes(
         alias="skillLevel",
         description="Filter by skill level",
     ),
-    topic: Optional[str] = Query(None, description="Filter by topic"),
+    topics: Optional[List[str]] = Query(
+        None,
+        description="Classes covering at least one of these topics (repeat the parameter or comma-separate)",
+    ),
+    topic: Optional[str] = Query(None, description="Deprecated: use topics"),
     is_active: Optional[bool] = Query(None, alias="isActive", description="Filter by active status"),
     is_featured: Optional[bool] = Query(None, alias="isFeatured", description="Filter by featured status"),
     db: Session = Depends(get_db),
@@ -57,7 +69,7 @@ def list_all_classes(
         skip=skip,
         limit=page_size,
         skill_level=skill_level,
-        topic=topic,
+        topics=_topic_filter(topics, topic),
         is_active=is_active,
         is_featured=is_featured,
     )
@@ -112,7 +124,7 @@ def create_class(
     """
     Create a new makeup class.
 
-    Admin only. Requires title, skill level, topic, and duration.
+    Admin only. Requires title, skill level, at least one topic, and duration.
     """
     makeup_class = makeup_class_service.create_makeup_class(
         db=db,
