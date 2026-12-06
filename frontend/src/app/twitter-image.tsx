@@ -1,21 +1,17 @@
 /**
- * Homepage Twitter Card Image
- * Generates dynamic Twitter card image for the homepage
+ * Homepage Twitter Card Image — reuses the OG artwork. Route segment config
+ * is declared here directly because Next.js must statically parse it
+ * (re-exports break the build).
  */
 
-import { ImageResponse } from '@vercel/og';
-import { HomepageOGTemplate } from '@/lib/og-templates';
+import { OG_SIZE } from "@/lib/og-templates";
+import OpenGraphImage from "./opengraph-image";
 
-export const runtime = 'edge';
-export const alt = 'Glam by Lynn - Premier Makeup Artistry & Beauty Services';
-export const size = {
-  width: 1200,
-  height: 630,
-};
-export const contentType = 'image/png';
+export const runtime = "nodejs";
+// Live data: render per request (the CDN caches it), never at build time.
+export const dynamic = "force-dynamic";
+export const alt = "Glam by Lynn: bridal and event makeup in Kitui and Nairobi";
+export const size = OG_SIZE;
+export const contentType = "image/jpeg";
 
-export default async function Image() {
-  return new ImageResponse(<HomepageOGTemplate />, {
-    ...size,
-  });
-}
+export default OpenGraphImage;

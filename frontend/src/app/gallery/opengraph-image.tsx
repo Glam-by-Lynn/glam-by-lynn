@@ -1,25 +1,29 @@
 /**
  * Gallery OpenGraph Image
- * Generates dynamic OG image for gallery page
+ *
+ * A collage of four gallery looks (admin-featured first, then the newest).
+ * The CDN regenerates it daily to pick up new looks.
  */
 
-import { ImageResponse } from '@vercel/og';
-import { GenericPageOGTemplate } from '@/lib/og-templates';
+import { getGalleryStills } from "@/lib/og-data";
+import { HOMEPAGE_LOOK_TILE, HomepageOGTemplate, OG_SIZE, ogImageSource, renderOgImage } from "@/lib/og-templates";
 
-export const runtime = 'edge';
-export const alt = 'Portfolio Gallery - Glam by Lynn';
-export const size = {
-  width: 1200,
-  height: 630,
-};
-export const contentType = 'image/png';
+export const runtime = "nodejs";
+// Live data: render per request (the CDN caches it), never at build time.
+export const dynamic = "force-dynamic";
+export const alt = "Portfolio Gallery - Glam by Lynn";
+export const size = OG_SIZE;
+export const contentType = "image/jpeg";
+
+const ONE_DAY = 60 * 60 * 24;
 
 export default async function Image() {
-  return new ImageResponse(
-    <GenericPageOGTemplate
-      title="Portfolio & Transformations"
-      description="Explore our stunning makeup transformations and beauty work"
+  const stills = await getGalleryStills(4);
+  return renderOgImage(
+    <HomepageOGTemplate
+      looks={stills.map((src) => ogImageSource(src, { ...HOMEPAGE_LOOK_TILE, crop: "fill" })!)}
+      headline={["Makeup", "Portfolio"]}
     />,
-    { ...size }
+    { format: "jpeg", cacheSeconds: ONE_DAY }
   );
 }

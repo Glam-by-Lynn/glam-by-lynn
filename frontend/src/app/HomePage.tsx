@@ -350,15 +350,6 @@ export default function Home({
                       <p className="text-muted-foreground line-clamp-3">{service.description}</p>
 
                       <div className="flex-1 space-y-2 text-sm">
-                        {service.duration_minutes && (
-                        <div className="flex items-center gap-2">
-                          <CheckCircle className="h-4 w-4 flex-shrink-0 text-secondary" />
-                          <span>Duration: {service.duration_minutes >= 1440
-                            ? `${Math.floor(service.duration_minutes / 1440)}+ days`
-                            : `${Math.floor(service.duration_minutes / 60)}+ hours`}
-                          </span>
-                        </div>
-                        )}
                         {service.includes_facial && (
                           <div className="flex items-center gap-2">
                             <CheckCircle className="h-4 w-4 flex-shrink-0 text-secondary" />

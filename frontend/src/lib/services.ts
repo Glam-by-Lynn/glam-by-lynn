@@ -69,6 +69,114 @@ export function getPackageTypeName(packageType: string): string {
   return typeNames[packageType] || packageType;
 }
 
+export interface RolePrice {
+  /** Who the price is for: "Bride", "Bridesmaid", "Mother", "Per person". */
+  label: string;
+  amount: number;
+  /** True for roles priced per head within a group (bridesmaids). */
+  each: boolean;
+}
+
+function parsePrice(raw?: string | null): number | null {
+  if (!raw) return null;
+  const n = Number.parseFloat(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** A package's prices by role, in the order a customer reads them. */
+export function getRolePrices(pkg: ServicePackage): RolePrice[] {
+  const rows: Array<[string, string | undefined | null, boolean]> = [
+    ["Bride", pkg.base_bride_price, false],
+    ["Bridesmaid", pkg.base_maid_price, true],
+    ["Mother", pkg.base_mother_price, false],
+    ["Per person", pkg.base_other_price, false],
+  ];
+  return rows.flatMap(([label, raw, each]) => {
+    const amount = parsePrice(raw);
+    return amount === null ? [] : [{ label, amount, each }];
+  });
+}
+
+/**
+ * The price to lead with: the bride's for bridal packages, otherwise the
+ * first role priced. Not the cheapest role: "from KSh 500" on a bridal
+ * party (the mother's price) misleads.
+ */
+export function getLeadPrice(pkg: ServicePackage): number | null {
+  return getRolePrices(pkg)[0]?.amount ?? null;
+}
+
+export function formatKsh(amount: number): string {
+  return `KSh ${Math.round(amount).toLocaleString("en-KE")}`;
+}
+
+const BRIDAL_TYPES = new Set(["bridal_large", "bridal_small", "bride_only"]);
+
+/** Short category for badges: "Bridal party", "Bridal", "Makeup", "Class". */
+export function getServiceCategoryLabel(pkg: ServicePackage): string {
+  switch (pkg.package_type) {
+    case "bridal_large":
+    case "bridal_small":
+      return "Bridal party";
+    case "bride_only":
+      return "Bridal";
+    case "regular":
+      return "Makeup";
+    case "classes":
+      return "Class";
+    default:
+      return getPackageTypeName(pkg.package_type);
+  }
+}
+
+/** "5–15 bridesmaids", "Up to 5 bridesmaids", or null when not a group package. */
+export function getGroupSizeLabel(pkg: ServicePackage): string | null {
+  const { min_maids: min, max_maids: max } = pkg;
+  if (min && max) return `${min}–${max} bridesmaids`;
+  if (max) return `Up to ${max} bridesmaids`;
+  if (min) return `${min}+ bridesmaids`;
+  return null;
+}
+
+/** One-line pitch used in share titles, e.g. "Bridal makeup for 5–15 bridesmaids". */
+export function getServiceTagline(pkg: ServicePackage): string {
+  const group = getGroupSizeLabel(pkg);
+  if (pkg.package_type === "bride_only") return "Bridal makeup for the bride";
+  if (BRIDAL_TYPES.has(pkg.package_type) && group) return `Bridal makeup for ${group}`;
+  if (pkg.package_type === "regular") return "Makeup for any occasion";
+  return getPackageTypeName(pkg.package_type);
+}
+
+/** "Bride KSh 2,500 · Bridesmaids KSh 1,500 each · Mother KSh 500". */
+export function getSharePriceLine(pkg: ServicePackage): string | null {
+  const parts = getRolePrices(pkg).map((p) =>
+    p.each ? `${p.label}s ${formatKsh(p.amount)} each` : `${p.label} ${formatKsh(p.amount)}`
+  );
+  return parts.length ? parts.join(" · ") : null;
+}
+
+/**
+ * Starting prices across all packages for the homepage: bridal packages lead
+ * with the bride's price, everyday makeup with its per-person price.
+ */
+export function summarizeStartingPrices(pkgs: ServicePackage[]): {
+  bridalFrom: number | null;
+  makeupFrom: number | null;
+} {
+  const min = (values: Array<number | null>) => {
+    const nums = values.filter((v): v is number => v !== null);
+    return nums.length ? Math.min(...nums) : null;
+  };
+  return {
+    bridalFrom: min(
+      pkgs.filter((p) => BRIDAL_TYPES.has(p.package_type)).map((p) => parsePrice(p.base_bride_price))
+    ),
+    makeupFrom: min(
+      pkgs.filter((p) => p.package_type === "regular").map((p) => getLeadPrice(p))
+    ),
+  };
+}
+
 /**
  * Get pricing description based on package type
  */
@@ -101,28 +209,9 @@ export function getPricingDescription(pkg: ServicePackage): string {
 export function getPackageFeatures(pkg: ServicePackage): string[] {
   const features = [];
 
-  // Duration
-  if (pkg.duration_minutes) {
-    if (pkg.duration_minutes >= 1440) {
-      const days = Math.floor(pkg.duration_minutes / 1440);
-      const remainHours = Math.floor((pkg.duration_minutes % 1440) / 60);
-      if (remainHours > 0) {
-        features.push(`${days} day${days > 1 ? "s" : ""} ${remainHours}h session`);
-      } else {
-        features.push(`${days} day${days > 1 ? "s" : ""} session`);
-      }
-    } else {
-      const hours = Math.floor(pkg.duration_minutes / 60);
-      const minutes = pkg.duration_minutes % 60;
-      if (hours > 0 && minutes > 0) {
-        features.push(`${hours}h ${minutes}min session`);
-      } else if (hours > 0) {
-        features.push(`${hours} hour session`);
-      } else {
-        features.push(`${minutes} minute session`);
-      }
-    }
-  }
+  // Duration is deliberately not listed: stored durations (40–60 min, even
+  // for 15-person bridal parties) don't yet say whether they are per person
+  // or per booking, so they are hidden until the data is reliable.
 
   // Facial inclusion
   if (pkg.includes_facial) {

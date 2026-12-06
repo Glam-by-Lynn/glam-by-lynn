@@ -6,21 +6,21 @@
  * brand, stock state, and a sentence-trimmed description.
  */
 
-import { ImageResponse } from "@vercel/og";
-
 import { API_BASE_URL, API_ENDPOINTS } from "@/config/api";
 import {
   OG_SIZE,
   ProductOGTemplate,
   GenericPageOGTemplate,
+  ogImageSource,
+  renderOgImage,
   trimDescription,
 } from "@/lib/og-templates";
 import { Product } from "@/types";
 
-export const runtime = "edge";
+export const runtime = "nodejs";
 export const alt = "Product - Glam by Lynn";
 export const size = OG_SIZE;
-export const contentType = "image/png";
+export const contentType = "image/jpeg";
 
 const PRICE_FALLBACK = "Contact for pricing";
 
@@ -68,14 +68,12 @@ export default async function Image({
   const product = await getProduct(id);
 
   if (!product) {
-    return new ImageResponse(
-      (
-        <GenericPageOGTemplate
-          title="Product not available"
-          description="This product may have been removed. Browse the full Glam by Lynn collection at glambylynn.com."
-        />
-      ),
-      { ...size },
+    return renderOgImage(
+      <GenericPageOGTemplate
+        title="Product not available"
+        description="This product may have been removed. Browse the full Glam by Lynn collection at glambylynn.com."
+      />,
+      { format: "jpeg" }
     );
   }
 
@@ -87,19 +85,18 @@ export default async function Image({
       Number.parseFloat(String(product.base_price));
   const comparePrice = hasDiscount ? formatKsh(product.base_price) ?? undefined : undefined;
 
-  return new ImageResponse(
-    (
+  return renderOgImage(
       <ProductOGTemplate
         name={product.title}
-        description={trimDescription(product.description, 160)}
+        description={trimDescription(product.description, 120)}
         price={price}
         comparePrice={comparePrice}
         category={product.category?.name}
         brand={product.brand?.name}
         inStock={(product.in_stock ?? product.inventory_count > 0) === true}
-        imageUrl={resolvePrimaryImage(product)}
-      />
-    ),
-    { ...size },
+        // The pane draws at 540×630 with object-fit: contain.
+        imageUrl={ogImageSource(resolvePrimaryImage(product), { width: 540, height: 630, crop: "limit" })}
+      />,
+    { format: "jpeg", cacheSeconds: 60 * 60 }
   );
 }

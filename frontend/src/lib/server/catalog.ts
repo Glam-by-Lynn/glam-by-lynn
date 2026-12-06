@@ -16,6 +16,7 @@
  */
 
 import { API_BASE_URL, API_ENDPOINTS } from "@/config/api";
+import { summarizeStartingPrices } from "@/lib/services";
 import type { Category, GalleryListResponse, GalleryPost, Product, ServicePackage } from "@/types";
 import type {
   Category as HomepageCategory,
@@ -235,6 +236,23 @@ export async function getHomepageData(): Promise<HomepageData> {
     testimonials: unwrap<HomepageTestimonial>(testimonials),
     heroPosts: gallery?.items ?? [],
   };
+}
+
+/**
+ * Starting prices across all active packages, for the homepage's share text.
+ * Bridal packages lead with the bride's price, everyday makeup with its
+ * per-person price.
+ */
+export async function getStartingPrices(): Promise<{
+  bridalFrom: number | null;
+  makeupFrom: number | null;
+}> {
+  const data = await fetchJson<Paginated<ServicePackage> | ServicePackage[]>(
+    `${API_ENDPOINTS.SERVICES.LIST}?page_size=50`,
+    "starting prices"
+  );
+  const items = !data ? [] : Array.isArray(data) ? data : (data.items ?? []);
+  return summarizeStartingPrices(items.filter((p) => p.is_active !== false));
 }
 
 export interface ServerGalleryPage {

@@ -19,10 +19,10 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = constructMetadata({
   title: {
-    default: "Glam by Lynn - Premier Beauty & Makeup Services in Kenya",
+    default: "Glam by Lynn — Bridal & Event Makeup in Kitui & Nairobi",
     template: "%s | Glam by Lynn",
   },
-  description: "Premier makeup artistry and beauty services in Kitui and Nairobi, Kenya. Professional makeup, beauty products, and comprehensive salon services. Book your transformation today.",
+  description: "Bridal, bridesmaid and event makeup by Glam by Lynn in Kitui and Nairobi, Kenya, plus beauty products delivered to you. Book online or on WhatsApp.",
 });
 
 export default function RootLayout({
