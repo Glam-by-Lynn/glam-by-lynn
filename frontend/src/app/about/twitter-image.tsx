@@ -1,25 +1,15 @@
 /**
- * About Twitter Card Image
- * Generates dynamic Twitter card image for about page
+ * About Twitter Card Image — reuses the OG artwork. Route segment config
+ * is declared here directly because Next.js must statically parse it
+ * (re-exports break the build).
  */
 
-import { ImageResponse } from '@vercel/og';
-import { GenericPageOGTemplate } from '@/lib/og-templates';
+import { OG_SIZE } from "@/lib/og-templates";
+import OpenGraphImage from "./opengraph-image";
 
-export const runtime = 'edge';
-export const alt = 'About Us - Glam by Lynn';
-export const size = {
-  width: 1200,
-  height: 630,
-};
-export const contentType = 'image/png';
+export const runtime = "nodejs";
+export const alt = "About Us - Glam by Lynn";
+export const size = OG_SIZE;
+export const contentType = "image/png";
 
-export default async function Image() {
-  return new ImageResponse(
-    <GenericPageOGTemplate
-      title="About Glam by Lynn"
-      description="Your trusted beauty partner in Kitui and Nairobi, Kenya"
-    />,
-    { ...size }
-  );
-}
+export default OpenGraphImage;

@@ -10,9 +10,9 @@
 import { OG_SIZE } from "@/lib/og-templates";
 import OpenGraphImage from "./opengraph-image";
 
-export const runtime = "edge";
+export const runtime = "nodejs";
 export const alt = "Product - Glam by Lynn";
 export const size = OG_SIZE;
-export const contentType = "image/png";
+export const contentType = "image/jpeg";
 
 export default OpenGraphImage;

@@ -3,10 +3,9 @@
  * Generates dynamic OG image for products page
  */
 
-import { ImageResponse } from '@vercel/og';
-import { GenericPageOGTemplate } from '@/lib/og-templates';
+import { GenericPageOGTemplate, renderOgImage } from '@/lib/og-templates';
 
-export const runtime = 'edge';
+export const runtime = 'nodejs';
 export const alt = 'Beauty Products - Glam by Lynn';
 export const size = {
   width: 1200,
@@ -15,11 +14,10 @@ export const size = {
 export const contentType = 'image/png';
 
 export default async function Image() {
-  return new ImageResponse(
+  return renderOgImage(
     <GenericPageOGTemplate
       title="Premium Beauty Products"
       description="Curated selection of quality makeup and beauty products delivered to your door"
-    />,
-    { ...size }
+    />
   );
 }

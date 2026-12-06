@@ -11,7 +11,12 @@ import type { ReactNode } from "react";
 import { API_BASE_URL, API_ENDPOINTS } from "@/config/api";
 import { siteConfig } from "@/lib/metadata";
 import { trimDescription } from "@/lib/og-templates";
-import { getPackageTypeName } from "@/lib/services";
+import {
+  getLeadPrice,
+  getPackageTypeName,
+  getServiceTagline,
+  getSharePriceLine,
+} from "@/lib/services";
 import type { ServicePackage } from "@/types";
 
 async function getService(id: string): Promise<ServicePackage | null> {
@@ -26,22 +31,6 @@ async function getService(id: string): Promise<ServicePackage | null> {
     console.error("metadata service fetch failed", error);
     return null;
   }
-}
-
-function startingPrice(pkg: ServicePackage): number | null {
-  const candidates = [
-    pkg.base_bride_price,
-    pkg.base_maid_price,
-    pkg.base_mother_price,
-    pkg.base_other_price,
-  ]
-    .map((p) => (p ? Number.parseFloat(p) : NaN))
-    .filter((n) => Number.isFinite(n) && n > 0);
-  return candidates.length ? Math.min(...candidates) : null;
-}
-
-function formatKsh(n: number): string {
-  return `KSh ${Math.round(n).toLocaleString("en-KE")}`;
 }
 
 export async function generateMetadata({
@@ -61,18 +50,21 @@ export async function generateMetadata({
     };
   }
 
-  const price = startingPrice(pkg);
-  const priceLine = price !== null ? `From ${formatKsh(price)}.` : null;
-  const trimmedDesc = trimDescription(pkg.description, 160);
+  // Lead price is the bride's for bridal packages (not the cheapest role:
+  // "From KSh 500" on a bridal party was the mother's price).
+  const price = getLeadPrice(pkg);
+  const priceLine = getSharePriceLine(pkg);
+  const trimmedDesc = trimDescription(pkg.description, 140);
   const description = [
-    priceLine,
+    priceLine ? `${priceLine}.` : null,
     trimmedDesc || "Professional makeup service from Glam by Lynn.",
+    "Book online or on WhatsApp.",
   ]
     .filter(Boolean)
     .join(" ");
 
   const canonical = `${siteConfig.url}/services/${pkg.id}`;
-  const title = `${pkg.name} — ${getPackageTypeName(pkg.package_type)}`;
+  const title = `${pkg.name} — ${getServiceTagline(pkg)}`;
 
   return {
     title,
