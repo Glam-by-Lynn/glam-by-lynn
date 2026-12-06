@@ -175,15 +175,111 @@ def sync_instagram_posts(db: Session) -> Dict[str, Any]:
         raise InstagramSyncError("Could not reach the Instagram API. Try again later.") from e
 
     try:
-        return _save_media_items(db, media_items)
+        return _save_media_items(db, media_items, config["access_token"])
     except SQLAlchemyError as e:
         db.rollback()
         logger.error(f"Failed to save Instagram posts: {e}")
         raise InstagramSyncError("Failed to save Instagram posts to the gallery.") from e
 
 
-def _save_media_items(db: Session, media_items: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Upsert fetched media into gallery_posts and remove stale Instagram posts."""
+def _apply_media_fields(post: GalleryPost, item: Dict[str, Any]) -> None:
+    """Copy one Graph API media object's fields onto a gallery post."""
+    media_url = item.get("media_url", "")
+    thumbnail_url = item.get("thumbnail_url")
+    ig_media_type = item.get("media_type", "IMAGE")
+
+    published_at = datetime.now(timezone.utc)
+    timestamp_str = item.get("timestamp")
+    if timestamp_str:
+        try:
+            published_at = datetime.fromisoformat(timestamp_str.replace("Z", "+00:00"))
+        except (ValueError, AttributeError):
+            pass
+
+    # For carousel albums, use media_url (first image) as thumbnail too
+    if ig_media_type == "CAROUSEL_ALBUM" and not thumbnail_url:
+        thumbnail_url = media_url
+
+    post.media_url = media_url
+    post.thumbnail_url = thumbnail_url
+    post.caption = item.get("caption", "")
+    post.external_permalink = item.get("permalink", "")
+    post.media_type = _map_media_type(ig_media_type)
+    post.published_at = published_at
+
+
+def fetch_single_media(access_token: str, media_id: str) -> Dict[str, Any]:
+    """Fetch one media object by ID. Raises httpx.HTTPStatusError on failure."""
+    url = f"{graph_api_base_for(access_token)}/{media_id}"
+    params = {"fields": MEDIA_FIELDS, "access_token": access_token}
+    with httpx.Client(timeout=15) as client:
+        response = client.get(url, params=params)
+        response.raise_for_status()
+        return response.json()
+
+
+def _is_missing_media_error(response: httpx.Response) -> bool:
+    """True when Meta says the media object no longer exists.
+
+    Graph API reports a deleted (or no longer accessible) object as error
+    code 100 with subcode 33. Anything else (expired token, rate limit,
+    outage) must not be read as "deleted".
+    """
+    try:
+        error = response.json().get("error", {})
+    except ValueError:
+        return False
+    return error.get("code") == 100 and error.get("error_subcode") == 33
+
+
+def _refresh_featured_outside_window(
+    db: Session, access_token: str, fetched_external_ids: set
+) -> Dict[str, int]:
+    """Keep featured posts older than the fetched window alive.
+
+    The bulk fetch only covers the latest posts, so a featured post outside it
+    would otherwise keep its last media_url, which Instagram signs to expire
+    within days. Refresh each one by ID; remove it only if Instagram says it
+    was deleted.
+    """
+    query = db.query(GalleryPost).filter(
+        GalleryPost.source_type == "instagram",
+        GalleryPost.is_featured.is_(True),
+        GalleryPost.external_id.isnot(None),
+    )
+    if fetched_external_ids:
+        query = query.filter(GalleryPost.external_id.notin_(fetched_external_ids))
+
+    refreshed = removed = 0
+    for post in query.all():
+        try:
+            item = fetch_single_media(access_token, post.external_id)
+        except httpx.HTTPStatusError as e:
+            if _is_missing_media_error(e.response):
+                logger.info(f"Featured Instagram post {post.external_id} was deleted on Instagram")
+                db.delete(post)
+                removed += 1
+            else:
+                logger.warning(
+                    f"Could not refresh featured Instagram post {post.external_id}: "
+                    f"{_api_error_message(e.response)}"
+                )
+            continue
+        except httpx.HTTPError as e:
+            logger.warning(f"Could not refresh featured Instagram post {post.external_id}: {e}")
+            continue
+
+        _apply_media_fields(post, item)
+        post.updated_at = datetime.utcnow()
+        refreshed += 1
+
+    return {"refreshed": refreshed, "removed": removed}
+
+
+def _save_media_items(
+    db: Session, media_items: List[Dict[str, Any]], access_token: str
+) -> Dict[str, Any]:
+    """Upsert fetched media, refresh older featured posts, remove stale posts."""
     fetched_external_ids = set()
     synced_count = 0
 
@@ -191,62 +287,31 @@ def _save_media_items(db: Session, media_items: List[Dict[str, Any]]) -> Dict[st
         external_id = item["id"]
         fetched_external_ids.add(external_id)
 
-        existing = db.query(GalleryPost).filter(
+        post = db.query(GalleryPost).filter(
             GalleryPost.external_id == external_id
         ).first()
-
-        media_url = item.get("media_url", "")
-        thumbnail_url = item.get("thumbnail_url")
-        caption = item.get("caption", "")
-        permalink = item.get("permalink", "")
-        ig_media_type = item.get("media_type", "IMAGE")
-        timestamp_str = item.get("timestamp")
-
-        published_at = datetime.now(timezone.utc)
-        if timestamp_str:
-            try:
-                published_at = datetime.fromisoformat(timestamp_str.replace("Z", "+00:00"))
-            except (ValueError, AttributeError):
-                pass
-
-        mapped_type = _map_media_type(ig_media_type)
-
-        # For carousel albums, use media_url (first image) as thumbnail too
-        if ig_media_type == "CAROUSEL_ALBUM" and not thumbnail_url:
-            thumbnail_url = media_url
-
-        if existing:
-            existing.media_url = media_url
-            existing.thumbnail_url = thumbnail_url
-            existing.caption = caption
-            existing.external_permalink = permalink
-            existing.media_type = mapped_type
-            existing.published_at = published_at
-            existing.updated_at = datetime.utcnow()
+        if post:
+            post.updated_at = datetime.utcnow()
         else:
-            new_post = GalleryPost(
-                media_type=mapped_type,
-                media_url=media_url,
-                thumbnail_url=thumbnail_url,
-                caption=caption,
-                source_type="instagram",
-                external_id=external_id,
-                external_permalink=permalink,
-                published_at=published_at,
-            )
-            db.add(new_post)
+            post = GalleryPost(source_type="instagram", external_id=external_id)
+            db.add(post)
+        _apply_media_fields(post, item)
 
         synced_count += 1
 
-    # Remove Instagram posts that no longer exist on Instagram
-    deleted_count = 0
+    featured = _refresh_featured_outside_window(db, access_token, fetched_external_ids)
+
+    # Remove Instagram posts outside the fetched window. Featured posts are
+    # exempt: they were refreshed (or removed if deleted) individually above.
+    deleted_count = featured["removed"]
     if fetched_external_ids:
         stale_posts = db.query(GalleryPost).filter(
             GalleryPost.source_type == "instagram",
             GalleryPost.external_id.isnot(None),
             GalleryPost.external_id.notin_(fetched_external_ids),
+            GalleryPost.is_featured.isnot(True),
         ).all()
-        deleted_count = len(stale_posts)
+        deleted_count += len(stale_posts)
         for post in stale_posts:
             db.delete(post)
 
@@ -257,8 +322,15 @@ def _save_media_items(db: Session, media_items: List[Dict[str, Any]]) -> Dict[st
         db, "instagram_last_sync", datetime.now(timezone.utc).isoformat()
     )
 
-    logger.info(f"Instagram sync complete: synced={synced_count}, deleted={deleted_count}")
-    return {"synced": synced_count, "deleted": deleted_count}
+    logger.info(
+        f"Instagram sync complete: synced={synced_count}, "
+        f"featured_refreshed={featured['refreshed']}, deleted={deleted_count}"
+    )
+    return {
+        "synced": synced_count,
+        "deleted": deleted_count,
+        "featured_refreshed": featured["refreshed"],
+    }
 
 
 def _maybe_refresh_token(db: Session, config: Dict[str, Any]) -> None:
